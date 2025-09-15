@@ -1,0 +1,696 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EletroON - Medidor ID: 1 - Painel de Controle</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/moment@2.29.4/moment.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/moment@2.29.4/locale/pt-br.js"></script>
+    <style>
+        .gradient-bg {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        }
+        .card-glass {
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+        .animate-pulse-slow {
+            animation: pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+        }
+        .status-online { color: #10b981; }
+        .status-offline { color: #ef4444; }
+        .status-warning { color: #f59e0b; }
+        .status-critical { color: #dc2626; }
+    </style>
+</head>
+<body class="bg-gray-900 text-white min-h-screen">
+    <!-- Header -->
+    <header class="gradient-bg p-6 shadow-lg">
+        <div class="container mx-auto">
+            <div class="flex items-center justify-between">
+                <div>
+                    <h1 class="text-3xl font-bold">⚡ EletroON - Medidor ID: 1</h1>
+                    <p class="text-blue-100">Sistema de Simulação com Estrutura Real do Projeto</p>
+                </div>
+                <div class="flex items-center space-x-4">
+                    <div class="flex items-center space-x-2">
+                        <div id="connectionStatus" class="w-3 h-3 rounded-full bg-red-500 animate-pulse"></div>
+                        <span id="connectionText">Desconectado</span>
+                    </div>
+                    <div class="text-sm text-blue-100">
+                        <span id="currentTime"></span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="container mx-auto p-6">
+        <!-- Status Overview -->
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+            <div class="card-glass rounded-lg p-6">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <p class="text-blue-200 text-sm">Tensão Total</p>
+                        <p class="text-2xl font-bold" id="voltageTotal">-- V</p>
+                        <p class="text-sm text-blue-300">A: <span id="voltageA">--</span> | B: <span id="voltageB">--</span> | C: <span id="voltageC">--</span></p>
+                    </div>
+                    <div class="text-3xl">⚡</div>
+                </div>
+            </div>
+            
+            <div class="card-glass rounded-lg p-6">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <p class="text-blue-200 text-sm">Corrente Total</p>
+                        <p class="text-2xl font-bold" id="currentTotal">-- A</p>
+                        <p class="text-sm text-blue-300">A: <span id="currentA">--</span> | B: <span id="currentB">--</span> | C: <span id="currentC">--</span></p>
+                    </div>
+                    <div class="text-3xl">🔌</div>
+                </div>
+            </div>
+            
+            <div class="card-glass rounded-lg p-6">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <p class="text-blue-200 text-sm">Potência Ativa</p>
+                        <p class="text-2xl font-bold" id="powerActive">-- W</p>
+                        <p class="text-sm text-blue-300">A: <span id="powerA">--</span> | B: <span id="powerB">--</span> | C: <span id="powerC">--</span></p>
+                    </div>
+                    <div class="text-3xl">⚡</div>
+                </div>
+            </div>
+            
+            <div class="card-glass rounded-lg p-6">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <p class="text-blue-200 text-sm">Energia Consumida</p>
+                        <p class="text-2xl font-bold" id="energyConsumed">-- kWh</p>
+                        <p class="text-sm text-blue-300">Total: <span id="energyTotal">--</span></p>
+                    </div>
+                    <div class="text-3xl">📊</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Charts Row -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
+            <div class="card-glass rounded-lg p-6">
+                <h3 class="text-lg font-semibold mb-4">Tensão e Corrente (24h)</h3>
+                <canvas id="voltageCurrentChart" height="200"></canvas>
+            </div>
+            
+            <div class="card-glass rounded-lg p-6">
+                <h3 class="text-lg font-semibold mb-4">Potência e Energia (24h)</h3>
+                <canvas id="powerDemandChart" height="200"></canvas>
+            </div>
+        </div>
+
+        <!-- Control Panel -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
+            <div class="card-glass rounded-lg p-6">
+                <h3 class="text-lg font-semibold mb-4">Controles</h3>
+                <div class="space-y-3">
+                    <button id="restartBtn" class="w-full bg-yellow-600 hover:bg-yellow-700 text-white font-medium py-2 px-4 rounded-lg transition-colors">
+                        🔄 Reiniciar
+                    </button>
+                    <button id="calibrateBtn" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-lg transition-colors">
+                        ⚙️ Calibrar
+                    </button>
+                    <button id="testModeBtn" class="w-full bg-purple-600 hover:bg-purple-700 text-white font-medium py-2 px-4 rounded-lg transition-colors">
+                        🧪 Modo Teste
+                    </button>
+                </div>
+            </div>
+            
+            <div class="card-glass rounded-lg p-6">
+                <h3 class="text-lg font-semibold mb-4">Configurações</h3>
+                <div class="space-y-3">
+                    <div>
+                        <label class="block text-sm text-blue-200 mb-1">Intervalo de Atualização (ms)</label>
+                        <input type="number" id="updateInterval" value="1000" min="100" max="10000" class="w-full bg-gray-800 border border-gray-600 rounded px-3 py-2 text-white">
+                    </div>
+                    <div>
+                        <label class="block text-sm text-blue-200 mb-1">Simulação de Eventos</label>
+                        <button id="toggleEventsBtn" class="w-full bg-green-600 hover:bg-green-700 text-white font-medium py-2 px-4 rounded-lg transition-colors">
+                            🎯 Ativar Eventos
+                        </button>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="card-glass rounded-lg p-6">
+                <h3 class="text-lg font-semibold mb-4">Status do Sistema</h3>
+                <div class="space-y-2 text-sm">
+                    <div class="flex justify-between">
+                        <span>Status:</span>
+                        <span id="systemStatus" class="font-medium">Normal</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span>Última Atualização:</span>
+                        <span id="lastUpdate" class="font-medium">--</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span>Fator de Potência:</span>
+                        <span id="powerFactor" class="font-medium">--</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span>Frequência:</span>
+                        <span id="frequency" class="font-medium">-- Hz</span>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="card-glass rounded-lg p-6">
+                <h3 class="text-lg font-semibold mb-4">Conexão Backend</h3>
+                <div class="space-y-2 text-sm">
+                    <div class="flex justify-between">
+                        <span>Status:</span>
+                        <span id="backendStatus" class="font-medium">--</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span>Última Tentativa:</span>
+                        <span id="backendLastAttempt" class="font-medium">--</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span>Último Sucesso:</span>
+                        <span id="backendLastSuccess" class="font-medium">--</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span>Tentativas:</span>
+                        <span id="backendRetryCount" class="font-medium">--</span>
+                    </div>
+                </div>
+                <button id="testBackendBtn" class="w-full mt-3 bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-lg transition-colors">
+                    🔍 Testar Conexão
+                </button>
+            </div>
+        </div>
+
+        <!-- Events and Alarms -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div class="card-glass rounded-lg p-6">
+                <h3 class="text-lg font-semibold mb-4">Eventos Recentes</h3>
+                <div id="eventsList" class="space-y-2 max-h-64 overflow-y-auto">
+                    <p class="text-gray-400 text-center py-8">Nenhum evento ainda</p>
+                </div>
+            </div>
+            
+            <div class="card-glass rounded-lg p-6">
+                <h3 class="text-lg font-semibold mb-4">Alarmes Ativos</h3>
+                <div id="alarmsList" class="space-y-2 max-h-64 overflow-y-auto">
+                    <p class="text-gray-400 text-center py-8">Nenhum alarme ativo</p>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Footer -->
+    <footer class="gradient-bg p-4 mt-8">
+        <div class="container mx-auto text-center text-blue-100">
+            <p>&copy; 2024 EletroON - Sistema de Monitoramento de Energia</p>
+            <p class="text-sm">Medidor ID: 1 - Simulação com Estrutura Real do Projeto</p>
+        </div>
+    </footer>
+
+    <script>
+        // Configuração do Socket.IO
+        const socket = io('http://localhost:5001');
+        
+        // Elementos DOM
+        const connectionStatus = document.getElementById('connectionStatus');
+        const connectionText = document.getElementById('connectionText');
+        const currentTime = document.getElementById('currentTime');
+        
+        // Tensão
+        const voltageTotal = document.getElementById('voltageTotal');
+        const voltageA = document.getElementById('voltageA');
+        const voltageB = document.getElementById('voltageB');
+        const voltageC = document.getElementById('voltageC');
+        
+        // Corrente
+        const currentTotal = document.getElementById('currentTotal');
+        const currentA = document.getElementById('currentA');
+        const currentB = document.getElementById('currentB');
+        const currentC = document.getElementById('currentC');
+        
+        // Potência
+        const powerActive = document.getElementById('powerActive');
+        const powerA = document.getElementById('powerA');
+        const powerB = document.getElementById('powerB');
+        const powerC = document.getElementById('powerC');
+        
+        // Energia
+        const energyConsumed = document.getElementById('energyConsumed');
+        const energyTotal = document.getElementById('energyTotal');
+        
+        const systemStatus = document.getElementById('systemStatus');
+        const lastUpdate = document.getElementById('lastUpdate');
+        const powerFactor = document.getElementById('powerFactor');
+        const frequency = document.getElementById('frequency');
+        const eventsList = document.getElementById('eventsList');
+        const alarmsList = document.getElementById('alarmsList');
+        
+        // Controles
+        const restartBtn = document.getElementById('restartBtn');
+        const calibrateBtn = document.getElementById('calibrateBtn');
+        const testModeBtn = document.getElementById('testModeBtn');
+        const toggleEventsBtn = document.getElementById('toggleEventsBtn');
+        const updateInterval = document.getElementById('updateInterval');
+        
+        // Backend
+        const testBackendBtn = document.getElementById('testBackendBtn');
+        const backendStatus = document.getElementById('backendStatus');
+        const backendLastAttempt = document.getElementById('backendLastAttempt');
+        const backendLastSuccess = document.getElementById('backendLastSuccess');
+        const backendRetryCount = document.getElementById('backendRetryCount');
+        
+        // Charts
+        let voltageCurrentChart, powerDemandChart;
+        let eventsEnabled = true;
+        
+        // Atualizar tempo
+        function updateTime() {
+            currentTime.textContent = moment().format('HH:mm:ss DD/MM/YYYY');
+        }
+        setInterval(updateTime, 1000);
+        updateTime();
+        
+        // Socket.IO Events
+        socket.on('connect', () => {
+            connectionStatus.className = 'w-3 h-3 rounded-full bg-green-500';
+            connectionText.textContent = 'Conectado';
+            console.log('Conectado ao medidor artificial');
+        });
+        
+        socket.on('disconnect', () => {
+            connectionStatus.className = 'w-3 h-3 rounded-full bg-red-500 animate-pulse';
+            connectionText.textContent = 'Desconectado';
+            console.log('Desconectado do medidor artificial');
+        });
+        
+        socket.on('meter_connected', (data) => {
+            console.log('Medidor conectado:', data);
+            updateMeterDisplay(data.state.currentReading);
+            updateSystemStatus(data.state.status);
+        });
+        
+        socket.on('meter_reading', (reading) => {
+            updateMeterDisplay(reading);
+        });
+        
+        socket.on('meter_event', (event) => {
+            addEventToList(event);
+        });
+        
+        socket.on('meter_alarm', (alarm) => {
+            addAlarmToList(alarm);
+        });
+        
+        socket.on('meter_status_change', (statusData) => {
+            updateSystemStatus(statusData.status);
+        });
+        
+        socket.on('meter_history', (history) => {
+            updateCharts(history.readings);
+            updateEventsList(history.readings);
+            updateAlarmsList(history.alarms);
+        });
+        
+        // Eventos de status do backend
+        socket.on('backend_status', (statusData) => {
+            updateBackendStatus(statusData);
+        });
+        
+        // Atualizar display do medidor (usando estrutura real do EletroON)
+        function updateMeterDisplay(reading) {
+            // Tensão - Média das 3 fases
+            const avgVoltage = (reading.uarms + reading.ubrms + reading.ucrms) / 3;
+            voltageTotal.textContent = `${avgVoltage.toFixed(1)} V`;
+            voltageA.textContent = `${reading.uarms.toFixed(1)}V`;
+            voltageB.textContent = `${reading.ubrms.toFixed(1)}V`;
+            voltageC.textContent = `${reading.ucrms.toFixed(1)}V`;
+            
+            // Corrente - Média das 3 fases
+            const avgCurrent = (reading.iarms + reading.ibrms + reading.icrms) / 3;
+            currentTotal.textContent = `${avgCurrent.toFixed(1)} A`;
+            currentA.textContent = `${reading.iarms.toFixed(1)}A`;
+            currentB.textContent = `${reading.ibrms.toFixed(1)}A`;
+            currentC.textContent = `${reading.icrms.toFixed(1)}A`;
+            
+            // Potência Ativa - Total das 3 fases
+            powerActive.textContent = `${reading.pt.toFixed(0)} W`;
+            powerA.textContent = `${reading.pa.toFixed(0)}W`;
+            powerB.textContent = `${reading.pb.toFixed(0)}W`;
+            powerC.textContent = `${reading.pc.toFixed(0)}W`;
+            
+            // Energia Consumida - Total das 3 fases
+            energyConsumed.textContent = `${reading.ept_c.toFixed(1)} kWh`;
+            energyTotal.textContent = `${reading.ept_c.toFixed(1)} kWh`;
+            
+            // Fator de Potência Total
+            powerFactor.textContent = reading.pft.toFixed(2);
+            
+            // Frequência (fixa para sistema brasileiro)
+            frequency.textContent = `60.0 Hz`;
+            
+            // Última atualização
+            lastUpdate.textContent = moment(reading.timestamp || new Date()).format('HH:mm:ss');
+        }
+        
+        // Atualizar status do sistema
+        function updateSystemStatus(status) {
+            systemStatus.textContent = status.charAt(0).toUpperCase() + status.slice(1);
+            systemStatus.className = `font-medium status-${status === 'normal' ? 'online' : status === 'restarting' || status === 'calibrating' ? 'warning' : 'offline'}`;
+        }
+        
+        // Atualizar status do backend
+        function updateBackendStatus(statusData) {
+            if (statusData.connected) {
+                backendStatus.textContent = 'Conectado';
+                backendStatus.className = 'font-medium status-online';
+            } else {
+                backendStatus.textContent = 'Desconectado';
+                backendStatus.className = 'font-medium status-offline';
+            }
+            
+            backendLastAttempt.textContent = moment(statusData.timestamp).format('HH:mm:ss');
+            
+            if (statusData.connected) {
+                backendLastSuccess.textContent = moment(statusData.timestamp).format('HH:mm:ss');
+            }
+        }
+        
+        // Adicionar evento à lista
+        function addEventToList(event) {
+            if (!eventsEnabled) return;
+            
+            const eventElement = document.createElement('div');
+            eventElement.className = 'p-3 bg-gray-800 rounded border-l-4 border-blue-500';
+            eventElement.innerHTML = `
+                <div class="flex justify-between items-start">
+                    <div>
+                        <p class="font-medium text-blue-200">${event.message}</p>
+                        <p class="text-sm text-gray-400">${moment(event.timestamp).format('HH:mm:ss')}</p>
+                    </div>
+                    <span class="px-2 py-1 text-xs rounded ${getSeverityColor(event.severity)}">${event.severity}</span>
+                </div>
+            `;
+            
+            eventsList.insertBefore(eventElement, eventsList.firstChild);
+            
+            // Manter apenas últimos 20 eventos
+            if (eventsList.children.length > 20) {
+                eventsList.removeChild(eventsList.lastChild);
+            }
+        }
+        
+        // Adicionar alarme à lista
+        function addAlarmToList(alarm) {
+            const alarmElement = document.createElement('div');
+            alarmElement.className = 'p-3 bg-gray-800 rounded border-l-4 border-red-500';
+            alarmElement.innerHTML = `
+                <div class="flex justify-between items-start">
+                    <div>
+                        <p class="font-medium text-red-200">${alarm.message}</p>
+                        <p class="text-sm text-gray-400">${moment(alarm.timestamp).format('HH:mm:ss')}</p>
+                    </div>
+                    <span class="px-2 py-1 text-xs rounded ${getSeverityColor(alarm.severity)}">${alarm.severity}</span>
+                </div>
+            `;
+            
+            alarmsList.insertBefore(alarmElement, alarmsList.firstChild);
+            
+            // Manter apenas últimos 20 alarmes
+            if (alarmsList.children.length > 20) {
+                alarmsList.removeChild(alarmsList.lastChild);
+            }
+        }
+        
+        // Atualizar lista de eventos
+        function updateEventsList(events) {
+            eventsList.innerHTML = '';
+            if (events.length === 0) {
+                eventsList.innerHTML = '<p class="text-gray-400 text-center py-8">Nenhum evento ainda</p>';
+                return;
+            }
+            
+            events.forEach(event => addEventToList(event));
+        }
+        
+        // Atualizar lista de alarmes
+        function updateAlarmsList(alarms) {
+            alarmsList.innerHTML = '';
+            if (alarms.length === 0) {
+                alarmsList.innerHTML = '<p class="text-gray-400 text-center py-8">Nenhum alarme ativo</p>';
+                return;
+            }
+            
+            alarms.forEach(alarm => addAlarmToList(alarm));
+        }
+        
+        // Obter cor baseada na severidade
+        function getSeverityColor(severity) {
+            switch (severity) {
+                case 'critical': return 'bg-red-600 text-white';
+                case 'warning': return 'bg-yellow-600 text-white';
+                case 'info': return 'bg-blue-600 text-white';
+                default: return 'bg-gray-600 text-white';
+            }
+        }
+        
+        // Inicializar gráficos
+        function initCharts() {
+            const ctx1 = document.getElementById('voltageCurrentChart').getContext('2d');
+            const ctx2 = document.getElementById('powerDemandChart').getContext('2d');
+            
+            voltageCurrentChart = new Chart(ctx1, {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: [{
+                        label: 'Tensão (V)',
+                        data: [],
+                        borderColor: '#3b82f6',
+                        backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                        yAxisID: 'y'
+                    }, {
+                        label: 'Corrente (A)',
+                        data: [],
+                        borderColor: '#ef4444',
+                        backgroundColor: 'rgba(239, 68, 68, 0.1)',
+                        yAxisID: 'y1'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    interaction: {
+                        mode: 'index',
+                        intersect: false,
+                    },
+                    scales: {
+                        x: {
+                            display: true,
+                            title: {
+                                display: true,
+                                text: 'Hora'
+                            }
+                        },
+                        y: {
+                            type: 'linear',
+                            display: true,
+                            position: 'left',
+                            title: {
+                                display: true,
+                                text: 'Tensão (V)'
+                            }
+                        },
+                        y1: {
+                            type: 'linear',
+                            display: true,
+                            position: 'right',
+                            title: {
+                                display: true,
+                                text: 'Corrente (A)'
+                            },
+                            grid: {
+                                drawOnChartArea: false,
+                            },
+                        }
+                    }
+                }
+            });
+            
+            powerDemandChart = new Chart(ctx2, {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: [{
+                        label: 'Potência (W)',
+                        data: [],
+                        borderColor: '#10b981',
+                        backgroundColor: 'rgba(16, 185, 129, 0.1)',
+                        yAxisID: 'y'
+                    }, {
+                        label: 'Energia (kWh)',
+                        data: [],
+                        borderColor: '#f59e0b',
+                        backgroundColor: 'rgba(245, 158, 11, 0.1)',
+                        yAxisID: 'y1'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    interaction: {
+                        mode: 'index',
+                        intersect: false,
+                    },
+                    scales: {
+                        x: {
+                            display: true,
+                            title: {
+                                display: true,
+                                text: 'Hora'
+                            }
+                        },
+                        y: {
+                            type: 'linear',
+                            display: true,
+                            position: 'left',
+                            title: {
+                                display: true,
+                                text: 'Potência (W)'
+                            }
+                        },
+                        y1: {
+                            type: 'linear',
+                            display: true,
+                            position: 'right',
+                            title: {
+                                display: true,
+                                text: 'Energia (kWh)'
+                            },
+                            grid: {
+                                drawOnChartArea: false,
+                            },
+                        }
+                    }
+                }
+            });
+        }
+        
+        // Atualizar gráficos (usando estrutura real do EletroON)
+        function updateCharts(readings) {
+            if (!readings || readings.length === 0) return;
+            
+            const labels = readings.map(r => moment(r.timestamp).format('HH:mm'));
+            
+            // Média das tensões das 3 fases
+            const voltages = readings.map(r => (r.uarms + r.ubrms + r.ucrms) / 3);
+            
+            // Média das correntes das 3 fases
+            const currents = readings.map(r => (r.iarms + r.ibrms + r.icrms) / 3);
+            
+            // Potência total das 3 fases
+            const powers = readings.map(r => r.pt);
+            
+            // Energia acumulada total
+            const energy = readings.map(r => r.ept_c);
+            
+            // Atualizar gráfico de tensão e corrente
+            voltageCurrentChart.data.labels = labels;
+            voltageCurrentChart.data.datasets[0].data = voltages;
+            voltageCurrentChart.data.datasets[1].data = currents;
+            voltageCurrentChart.update();
+            
+            // Atualizar gráfico de potência e energia
+            powerDemandChart.data.labels = labels;
+            powerDemandChart.data.datasets[0].data = powers;
+            powerDemandChart.data.datasets[1].data = energy;
+            powerDemandChart.update();
+        }
+        
+        // Event Listeners
+        restartBtn.addEventListener('click', () => {
+            fetch('http://localhost:5001/api/meter/control', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action: 'restart' })
+            });
+        });
+        
+        calibrateBtn.addEventListener('click', () => {
+            fetch('http://localhost:5001/api/meter/control', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action: 'calibrate' })
+            });
+        });
+        
+        testModeBtn.addEventListener('click', () => {
+            fetch('http://localhost:5001/api/meter/control', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action: 'test_mode' })
+            });
+        });
+        
+        toggleEventsBtn.addEventListener('click', () => {
+            eventsEnabled = !eventsEnabled;
+            toggleEventsBtn.textContent = eventsEnabled ? '🎯 Desativar Eventos' : '🎯 Ativar Eventos';
+            toggleEventsBtn.className = eventsEnabled ? 
+                'w-full bg-red-600 hover:bg-red-700 text-white font-medium py-2 px-4 rounded-lg transition-colors' :
+                'w-full bg-green-600 hover:bg-green-700 text-white font-medium py-2 px-4 rounded-lg transition-colors';
+        });
+        
+        // Testar conexão com o backend
+        testBackendBtn.addEventListener('click', async () => {
+            try {
+                testBackendBtn.disabled = true;
+                testBackendBtn.textContent = '🔍 Testando...';
+                
+                const response = await fetch('http://localhost:5001/api/meter/test-backend', {
+                    method: 'POST'
+                });
+                
+                const result = await response.json();
+                
+                if (result.success) {
+                    console.log('✅ Teste de conexão com backend realizado');
+                    // Atualizar status do backend
+                    updateBackendStatus({
+                        connected: result.data.backendConnection.isConnected,
+                        timestamp: result.data.timestamp
+                    });
+                } else {
+                    console.log('❌ Erro no teste de conexão:', result.error);
+                }
+                
+            } catch (error) {
+                console.log('❌ Erro ao testar conexão:', error.message);
+            } finally {
+                testBackendBtn.disabled = false;
+                testBackendBtn.textContent = '🔍 Testar Conexão';
+            }
+        });
+        
+        updateInterval.addEventListener('change', () => {
+            const interval = parseInt(updateInterval.value);
+            socket.emit('subscribe_readings', interval);
+        });
+        
+        // Inicializar
+        document.addEventListener('DOMContentLoaded', () => {
+            initCharts();
+            socket.emit('subscribe_readings', 1000);
+            socket.emit('subscribe_events');
+            socket.emit('subscribe_alarms');
+        });
+    </script>
+</body>
+</html>
